@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { usePDFStore } from '@/lib/store/usePDFStore';
 import { usePDFDocument } from '@/lib/hooks/usePDFDocument';
@@ -12,8 +13,13 @@ const PDFViewer = dynamic(() => import('./components/PDFViewer/PDFViewer'), {
 });
 
 export default function EditorPage() {
-  const { pdfBytes, fileName, error } = usePDFStore();
+  const { pdfBytes, fileName, error, loadCustomFontsFromStorage } = usePDFStore();
   const { loadPDF, isLoading } = usePDFDocument();
+
+  // Load custom fonts from localStorage on mount
+  useEffect(() => {
+    loadCustomFontsFromStorage();
+  }, [loadCustomFontsFromStorage]);
 
   return (
     <div className="flex h-full w-full flex-col">

@@ -1,27 +1,88 @@
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { saveAs } from 'file-saver';
+import fontkit from '@pdf-lib/fontkit';
 import { CustomField, AcroFormField } from '@/types/fields';
+import { CustomFont } from '@/types/fonts';
 
 export async function exportPDF(
-  pdfDocument: PDFDocument,
+  originalPdfDocument: PDFDocument,
   customFields: CustomField[],
   acroFormFields: AcroFormField[],
+  customFonts: CustomFont[],
   fileName: string
 ): Promise<void> {
   try {
+    // Create a fresh copy of the PDF document for export
+    // This ensures each export starts with a clean state
+    const originalBytes = await originalPdfDocument.save();
+    const pdfDocument = await PDFDocument.load(originalBytes);
+
+    // Register fontkit for custom font embedding
+    pdfDocument.registerFontkit(fontkit);
+
     // Embed standard fonts first
     const helveticaFont = await pdfDocument.embedFont(StandardFonts.Helvetica);
     const helveticaBoldFont = await pdfDocument.embedFont(StandardFonts.HelveticaBold);
     const timesRomanFont = await pdfDocument.embedFont(StandardFonts.TimesRoman);
     const courierFont = await pdfDocument.embedFont(StandardFonts.Courier);
 
-    // Get font map
+    // Get font map (standard fonts)
     const fontMap: Record<string, any> = {
       'Arial': helveticaFont,
       'Helvetica': helveticaFont,
       'Times New Roman': timesRomanFont,
       'Courier': courierFont,
     };
+
+    // Embed custom fonts only if they're actually being used in fields
+    const usedFonts = new Set<string>();
+
+    // Collect all fonts being used
+    for (const field of customFields) {
+      if (field.type === 'text') {
+        usedFonts.add(field.fontFamily);
+      }
+    }
+    for (const field of acroFormFields) {
+      if (field.type === 'text' && field.fontFamily) {
+        usedFonts.add(field.fontFamily);
+      }
+    }
+
+    // Only embed custom fonts that are actually being used
+    for (const font of customFonts) {
+      if (!usedFonts.has(font.name)) {
+        continue; // Skip fonts that aren't being used
+      }
+
+      try {
+        // Validate base64 data
+        if (!font.data || font.data.length === 0) {
+          throw new Error('Font data is empty');
+        }
+
+        // Convert base64 to Uint8Array
+        const binaryString = atob(font.data);
+        const bytes = new Uint8Array(binaryString.length);
+        for (let i = 0; i < binaryString.length; i++) {
+          bytes[i] = binaryString.charCodeAt(i);
+        }
+
+        // Validate bytes
+        if (bytes.length === 0) {
+          throw new Error('Decoded font data is empty');
+        }
+
+        // Embed in PDF
+        const embeddedFont = await pdfDocument.embedFont(bytes);
+        fontMap[font.name] = embeddedFont;
+        console.log(`Successfully embedded custom font: ${font.name}`);
+      } catch (error) {
+        console.error(`Failed to embed custom font: ${font.name}`, error);
+        // If custom font fails, fall back to Arial
+        fontMap[font.name] = helveticaFont;
+      }
+    }
 
     // Separate AcroForm fields: those with custom styling vs those without
     const acroFieldsWithCustomStyling: AcroFormField[] = [];
@@ -62,10 +123,15 @@ export async function exportPDF(
     }
 
     // Remove form fields that have custom styling - we'll draw them manually
+    const formFieldNames = form.getFields().map(f => f.getName());
     for (const field of acroFieldsWithCustomStyling) {
       try {
-        form.removeField(form.getField(field.fieldName));
+        if (formFieldNames.includes(field.fieldName)) {
+          const formField = form.getField(field.fieldName);
+          form.removeField(formField);
+        }
       } catch (e) {
+        // Field might not exist or already removed - this is fine, we'll draw it anyway
         console.warn(`Could not remove field: ${field.fieldName}`, e);
       }
     }
@@ -82,7 +148,7 @@ export async function exportPDF(
         const fontFamily = field.fontFamily ?? 'Arial';
         const color = field.color ?? '#000000';
         const alignment = field.alignment ?? 'left';
-        const font = fontMap[fontFamily] || helveticaFont;
+        let font = fontMap[fontFamily] || helveticaFont;
 
         // Parse hex color to RGB
         const hexColor = color.replace('#', '');
@@ -95,22 +161,45 @@ export async function exportPDF(
 
         let pdfX = field.position.x + 5; // Default left alignment with padding
 
-        // Calculate x position based on alignment
-        if (alignment === 'center') {
-          const textWidth = font.widthOfTextAtSize(field.value, fontSize);
-          pdfX = field.position.x + (field.dimensions.width - textWidth) / 2;
-        } else if (alignment === 'right') {
-          const textWidth = font.widthOfTextAtSize(field.value, fontSize);
-          pdfX = field.position.x + field.dimensions.width - textWidth - 5;
-        }
+        try {
+          // Calculate x position based on alignment
+          if (alignment === 'center') {
+            const textWidth = font.widthOfTextAtSize(field.value, fontSize);
+            pdfX = field.position.x + (field.dimensions.width - textWidth) / 2;
+          } else if (alignment === 'right') {
+            const textWidth = font.widthOfTextAtSize(field.value, fontSize);
+            pdfX = field.position.x + field.dimensions.width - textWidth - 5;
+          }
 
-        page.drawText(field.value, {
-          x: pdfX,
-          y: pdfY,
-          size: fontSize,
-          font: font,
-          color: rgb(r, g, b),
-        });
+          page.drawText(field.value, {
+            x: pdfX,
+            y: pdfY,
+            size: fontSize,
+            font: font,
+            color: rgb(r, g, b),
+          });
+        } catch (error) {
+          console.error(`Failed to draw text with font ${fontFamily}, falling back to Helvetica`, error);
+          // Fall back to Helvetica if custom font fails
+          font = helveticaFont;
+
+          // Recalculate position with fallback font
+          if (alignment === 'center') {
+            const textWidth = font.widthOfTextAtSize(field.value, fontSize);
+            pdfX = field.position.x + (field.dimensions.width - textWidth) / 2;
+          } else if (alignment === 'right') {
+            const textWidth = font.widthOfTextAtSize(field.value, fontSize);
+            pdfX = field.position.x + field.dimensions.width - textWidth - 5;
+          }
+
+          page.drawText(field.value, {
+            x: pdfX,
+            y: pdfY,
+            size: fontSize,
+            font: font,
+            color: rgb(r, g, b),
+          });
+        }
       }
     }
 
@@ -123,7 +212,7 @@ export async function exportPDF(
         if (!page) continue;
 
         const pageHeight = page.getHeight();
-        const font = fontMap[field.fontFamily] || helveticaFont;
+        let font = fontMap[field.fontFamily] || helveticaFont;
 
         // Parse hex color to RGB
         const hexColor = field.color.replace('#', '');
@@ -137,22 +226,45 @@ export async function exportPDF(
 
         let pdfX = field.position.x + 5; // Default left alignment with padding
 
-        // Calculate x position based on alignment
-        if (field.alignment === 'center') {
-          const textWidth = font.widthOfTextAtSize(field.value, field.fontSize);
-          pdfX = field.position.x + (field.dimensions.width - textWidth) / 2;
-        } else if (field.alignment === 'right') {
-          const textWidth = font.widthOfTextAtSize(field.value, field.fontSize);
-          pdfX = field.position.x + field.dimensions.width - textWidth - 5;
-        }
+        try {
+          // Calculate x position based on alignment
+          if (field.alignment === 'center') {
+            const textWidth = font.widthOfTextAtSize(field.value, field.fontSize);
+            pdfX = field.position.x + (field.dimensions.width - textWidth) / 2;
+          } else if (field.alignment === 'right') {
+            const textWidth = font.widthOfTextAtSize(field.value, field.fontSize);
+            pdfX = field.position.x + field.dimensions.width - textWidth - 5;
+          }
 
-        page.drawText(field.value, {
-          x: pdfX,
-          y: pdfY,
-          size: field.fontSize,
-          font: font,
-          color: rgb(r, g, b),
-        });
+          page.drawText(field.value, {
+            x: pdfX,
+            y: pdfY,
+            size: field.fontSize,
+            font: font,
+            color: rgb(r, g, b),
+          });
+        } catch (error) {
+          console.error(`Failed to draw text with font ${field.fontFamily}, falling back to Helvetica`, error);
+          // Fall back to Helvetica if custom font fails
+          font = helveticaFont;
+
+          // Recalculate position with fallback font
+          if (field.alignment === 'center') {
+            const textWidth = font.widthOfTextAtSize(field.value, field.fontSize);
+            pdfX = field.position.x + (field.dimensions.width - textWidth) / 2;
+          } else if (field.alignment === 'right') {
+            const textWidth = font.widthOfTextAtSize(field.value, field.fontSize);
+            pdfX = field.position.x + field.dimensions.width - textWidth - 5;
+          }
+
+          page.drawText(field.value, {
+            x: pdfX,
+            y: pdfY,
+            size: field.fontSize,
+            font: font,
+            color: rgb(r, g, b),
+          });
+        }
       }
     }
 

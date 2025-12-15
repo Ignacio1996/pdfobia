@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { PDFDocument } from 'pdf-lib';
 import { AcroFormField, CustomField } from '@/types/fields';
 import { Tool, HistoryEntry } from '@/types/editor';
+import { CustomFont } from '@/types/fonts';
+import { loadFontInBrowser } from '@/lib/utils/fonts';
 
 interface PDFStore {
   // PDF Document State
@@ -18,6 +20,9 @@ interface PDFStore {
   acroFormFields: AcroFormField[];
   customFields: CustomField[];
   selectedFieldId: string | null;
+
+  // Fonts State
+  customFonts: CustomFont[];
 
   // UI State
   activeTool: Tool;
@@ -47,6 +52,11 @@ interface PDFStore {
 
   setSelectedField: (id: string | null) => void;
 
+  // Actions - Fonts
+  addCustomFont: (font: CustomFont) => void;
+  deleteCustomFont: (id: string) => void;
+  loadCustomFontsFromStorage: () => void;
+
   // Actions - UI
   setActiveTool: (tool: Tool) => void;
   setLoading: (isLoading: boolean) => void;
@@ -74,6 +84,9 @@ export const usePDFStore = create<PDFStore>((set, get) => ({
   acroFormFields: [],
   customFields: [],
   selectedFieldId: null,
+
+  // Initial State - Fonts
+  customFonts: [],
 
   // Initial State - UI
   activeTool: 'select',
@@ -189,6 +202,49 @@ export const usePDFStore = create<PDFStore>((set, get) => ({
     }),
 
   setSelectedField: (id) => set({ selectedFieldId: id }),
+
+  // Font Actions
+  addCustomFont: (font) => {
+    set((state) => {
+      const newFonts = [...state.customFonts, font];
+      // Save to localStorage
+      try {
+        localStorage.setItem('pdfobia_custom_fonts', JSON.stringify(newFonts));
+      } catch (error) {
+        console.error('Failed to save font to localStorage', error);
+      }
+      return { customFonts: newFonts };
+    });
+    // Load font in browser
+    loadFontInBrowser(font);
+  },
+
+  deleteCustomFont: (id) => {
+    set((state) => {
+      const newFonts = state.customFonts.filter((f) => f.id !== id);
+      // Update localStorage
+      try {
+        localStorage.setItem('pdfobia_custom_fonts', JSON.stringify(newFonts));
+      } catch (error) {
+        console.error('Failed to update localStorage', error);
+      }
+      return { customFonts: newFonts };
+    });
+  },
+
+  loadCustomFontsFromStorage: () => {
+    try {
+      const stored = localStorage.getItem('pdfobia_custom_fonts');
+      if (stored) {
+        const fonts: CustomFont[] = JSON.parse(stored);
+        set({ customFonts: fonts });
+        // Load each font in browser
+        fonts.forEach(loadFontInBrowser);
+      }
+    } catch (error) {
+      console.error('Failed to load custom fonts from storage', error);
+    }
+  },
 
   // UI Actions
   setActiveTool: (tool) => set({ activeTool: tool }),

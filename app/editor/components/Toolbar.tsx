@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import {
   MousePointer2,
   Type,
@@ -11,13 +12,17 @@ import {
   Undo2,
   Redo2,
   Download,
+  FileType,
 } from 'lucide-react';
 import { usePDFStore } from '@/lib/store/usePDFStore';
 import { exportPDF } from '@/lib/utils/export';
 import ToolButton from './Toolbar/ToolButton';
 import ToolGroup from './Toolbar/ToolGroup';
+import FontManager from './FontManager/FontManager';
 
 export default function Toolbar() {
+  const [isFontManagerOpen, setIsFontManagerOpen] = useState(false);
+
   const {
     activeTool,
     setActiveTool,
@@ -31,13 +36,14 @@ export default function Toolbar() {
     fileName,
     customFields,
     acroFormFields,
+    customFonts,
     setError,
   } = usePDFStore();
 
   const handleExport = async () => {
     if (!pdfDocument) return;
     try {
-      await exportPDF(pdfDocument, customFields, acroFormFields, fileName || 'edited.pdf');
+      await exportPDF(pdfDocument, customFields, acroFormFields, customFonts, fileName || 'edited.pdf');
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Export failed');
     }
@@ -70,6 +76,15 @@ export default function Toolbar() {
           onClick={() => setActiveTool('pan')}
           active={activeTool === 'pan'}
           tooltip="Pan"
+        />
+      </ToolGroup>
+
+      {/* Fonts */}
+      <ToolGroup>
+        <ToolButton
+          icon={FileType}
+          onClick={() => setIsFontManagerOpen(true)}
+          tooltip="Fonts"
         />
       </ToolGroup>
 
@@ -114,6 +129,9 @@ export default function Toolbar() {
       <ToolGroup>
         <ToolButton icon={Download} onClick={handleExport} tooltip="Download PDF" />
       </ToolGroup>
+
+      {/* Font Manager Modal */}
+      <FontManager isOpen={isFontManagerOpen} onClose={() => setIsFontManagerOpen(false)} />
     </aside>
   );
 }

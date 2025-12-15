@@ -3,6 +3,7 @@
 import { Trash2 } from 'lucide-react';
 import { CustomTextField } from '@/types/fields';
 import { usePDFStore } from '@/lib/store/usePDFStore';
+import { getFontFamilyOptions } from '@/lib/utils/fonts';
 import PropertySection from '../PropertySection';
 import TextInput from '../inputs/TextInput';
 import NumberInput from '../inputs/NumberInput';
@@ -13,13 +14,6 @@ interface CustomTextFieldEditorProps {
   field: CustomTextField;
 }
 
-const FONT_FAMILY_OPTIONS = [
-  { value: 'Arial', label: 'Arial' },
-  { value: 'Helvetica', label: 'Helvetica' },
-  { value: 'Times New Roman', label: 'Times New Roman' },
-  { value: 'Courier', label: 'Courier' },
-];
-
 const ALIGNMENT_OPTIONS = [
   { value: 'left', label: 'Left' },
   { value: 'center', label: 'Center' },
@@ -27,7 +21,8 @@ const ALIGNMENT_OPTIONS = [
 ];
 
 export default function CustomTextFieldEditor({ field }: CustomTextFieldEditorProps) {
-  const { updateCustomField, deleteCustomField } = usePDFStore();
+  const { updateCustomField, deleteCustomField, customFonts } = usePDFStore();
+  const fontFamilyOptions = getFontFamilyOptions(customFonts);
 
   const handleDelete = () => {
     if (window.confirm('Are you sure you want to delete this field?')) {
@@ -104,7 +99,7 @@ export default function CustomTextFieldEditor({ field }: CustomTextFieldEditorPr
           label="Font Family"
           value={field.fontFamily}
           onChange={(fontFamily) => updateCustomField(field.id, { fontFamily })}
-          options={FONT_FAMILY_OPTIONS}
+          options={fontFamilyOptions}
         />
         <ColorInput
           label="Color"

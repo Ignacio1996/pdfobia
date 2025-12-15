@@ -2,6 +2,7 @@
 
 import { AcroFormField } from '@/types/fields';
 import { usePDFStore } from '@/lib/store/usePDFStore';
+import { getFontFamilyOptions } from '@/lib/utils/fonts';
 import PropertySection from '../PropertySection';
 import TextInput from '../inputs/TextInput';
 import NumberInput from '../inputs/NumberInput';
@@ -13,13 +14,6 @@ interface AcroFormFieldEditorProps {
   field: AcroFormField;
 }
 
-const FONT_FAMILY_OPTIONS = [
-  { value: 'Arial', label: 'Arial' },
-  { value: 'Helvetica', label: 'Helvetica' },
-  { value: 'Times New Roman', label: 'Times New Roman' },
-  { value: 'Courier', label: 'Courier' },
-];
-
 const ALIGNMENT_OPTIONS = [
   { value: 'left', label: 'Left' },
   { value: 'center', label: 'Center' },
@@ -27,7 +21,8 @@ const ALIGNMENT_OPTIONS = [
 ];
 
 export default function AcroFormFieldEditor({ field }: AcroFormFieldEditorProps) {
-  const { updateAcroFormField, acroFormFields } = usePDFStore();
+  const { updateAcroFormField, acroFormFields, customFonts } = usePDFStore();
+  const fontFamilyOptions = getFontFamilyOptions(customFonts);
 
   const isCheckboxOrRadio = field.type === 'checkbox' || field.type === 'radio';
   const isTextField = field.type === 'text';
@@ -137,7 +132,7 @@ export default function AcroFormFieldEditor({ field }: AcroFormFieldEditorProps)
             label="Font Family"
             value={fontFamily}
             onChange={(fontFamily) => updateAcroFormField(field.id, { fontFamily })}
-            options={FONT_FAMILY_OPTIONS}
+            options={fontFamilyOptions}
           />
           <ColorInput
             label="Color"
